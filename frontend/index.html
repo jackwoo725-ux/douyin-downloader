@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>抖音下载助手</title>
+  <meta name="theme-color" content="#0f0f14" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="logo">
+      <img src="/icon.svg" alt="" width="40" height="40" />
+      <div>
+        <h1>抖音下载助手</h1>
+        <p>无水印视频 · 封面 · 文案 · 音频 · 图集</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card input-card">
+      <textarea id="input" rows="3"
+        placeholder="粘贴抖音分享内容，例如：&#10;7.68 复制打开抖音，看看【…的作品】 https://v.douyin.com/xxxx/"></textarea>
+      <div class="row">
+        <button id="pasteBtn" class="btn ghost">📋 粘贴</button>
+        <button id="parseBtn" class="btn primary">解析</button>
+      </div>
+      <p class="hint">抖音里点「分享 → 复制链接」，整段粘进来即可。数据只在你自己的电脑上处理，不经过任何第三方。</p>
+    </section>
+
+    <section id="status" class="status" hidden></section>
+
+    <section id="result" class="card result" hidden>
+      <div class="result-head">
+        <img id="cover" class="cover" alt="封面" referrerpolicy="no-referrer" />
+        <div class="meta">
+          <span id="typeBadge" class="badge"></span>
+          <div id="author" class="author"></div>
+          <div class="desc-wrap">
+            <div id="desc" class="desc"></div>
+            <button id="copyDesc" class="btn tiny ghost">复制文案</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="videoActions" class="actions" hidden>
+        <a id="dlVideo" class="btn primary block">⬇️ 下载无水印视频</a>
+        <div class="row">
+          <a id="dlCover" class="btn ghost">🖼️ 保存封面</a>
+          <a id="dlAudio" class="btn ghost">🎵 下载音频</a>
+          <button id="copyUrl" class="btn ghost">🔗 复制直链</button>
+        </div>
+        <button id="transcribeBtn" class="btn soft block">📝 提取语音文案（把视频里说的话转成文字）</button>
+        <div id="transcript" class="transcript" hidden>
+          <div class="transcript-head">
+            <span>语音文案</span>
+            <button id="copyTranscript" class="btn tiny ghost">复制</button>
+          </div>
+          <div id="transcriptText"></div>
+        </div>
+      </div>
+
+      <div id="imageActions" class="actions" hidden>
+        <a id="dlCover2" class="btn ghost block">🖼️ 保存封面</a>
+        <div id="imageGrid" class="grid"></div>
+      </div>
+    </section>
+
+    <section class="card how">
+      <details>
+        <summary>这些"去水印"工具的原理是什么？</summary>
+        <ol>
+          <li>抖音存的原片<strong>本来就没有水印</strong>，水印是你点官方"下载"时才现加上去的。</li>
+          <li>分享短链接跳转后能拿到视频的真实 ID。</li>
+          <li>用这个 ID 请求抖音自己的接口，会返回一段 JSON——里面包含播放地址、封面、文案、音乐。</li>
+          <li>取其中的<strong>播放地址</strong>（而非下载地址），就是无水印原片。文案就是 JSON 里的 <code>desc</code> 字段。</li>
+          <li>那些小程序技术上和这个一样，广告纯粹是它们的盈利手段，跟功能无关。</li>
+        </ol>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">本工具仅供个人学习与备份自己有权使用的内容，请勿用于侵权用途。</footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
