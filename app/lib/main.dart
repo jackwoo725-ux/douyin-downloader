@@ -97,6 +97,18 @@ class _HomePageState extends State<HomePage> {
 
   String _sanitize(String s) => s.replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_');
 
+  static const _mediaStore = MethodChannel('douyin_helper/media_store');
+
+  String _mimeOf(String filename) {
+    if (filename.endsWith('.mp4')) return 'video/mp4';
+    if (filename.endsWith('.mp3')) return 'audio/mpeg';
+    if (filename.endsWith('.jpg') || filename.endsWith('.jpeg')) {
+      return 'image/jpeg';
+    }
+    if (filename.endsWith('.png')) return 'image/png';
+    return 'application/octet-stream';
+  }
+
   Future<File> _downloadToFile(String url, String filename) async {
     final client = HttpClient()..userAgent = mobileUA;
     try {
@@ -129,7 +141,24 @@ class _HomePageState extends State<HomePage> {
     setState(() => _busyLabel = kind);
     try {
       final file = await _downloadToFile(url, filename);
-      if (Platform.isAndroid || Platform.isIOS) {
+      if (Platform.isAndroid) {
+        // 直接写入系统媒体库：视频/图片进相册，音频进 Music，无需选择应用
+        try {
+          final where = await _mediaStore.invokeMethod<String>('saveFile', {
+            'path': file.path,
+            'name': filename,
+            'mime': _mimeOf(filename),
+          });
+          _snack('已保存到 $where');
+          await file.delete();
+        } on PlatformException catch (e) {
+          // 直接保存失败时回退到系统分享面板，至少还能手动存
+          _snack('直接保存失败（${e.message}），已打开分享面板');
+          await SharePlus.instance.share(
+            ShareParams(files: [XFile(file.path)], text: text),
+          );
+        }
+      } else if (Platform.isIOS) {
         await SharePlus.instance.share(
           ShareParams(files: [XFile(file.path)], text: text),
         );
