@@ -5,6 +5,7 @@
 # ---- Python (web 版后端) ----
 __pycache__/
 *.py[cod]
+.douyin_config.json
 .venv/
 venv/
 

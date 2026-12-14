@@ -23,22 +23,37 @@
 
   <main>
     <section class="card input-card">
-      <textarea id="input" rows="3"
-        placeholder="粘贴抖音分享内容，例如：&#10;7.68 复制打开抖音，看看【…的作品】 https://v.douyin.com/xxxx/"></textarea>
+      <div class="toolbar">
+        <span id="channel" class="channel">正在读取解析设置…</span>
+        <button id="openSettings" class="btn tiny ghost" aria-haspopup="dialog">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/>
+          </svg>
+          解析 API 设置
+        </button>
+      </div>
+      <textarea id="input" rows="3" aria-label="分享链接、文案或作品 JSON"
+        placeholder="粘贴抖音分享链接、文案或作品 JSON&#10;例如 https://v.douyin.com/xxxx/" spellcheck="false"></textarea>
       <div class="row">
-        <button id="pasteBtn" class="btn ghost">📋 粘贴</button>
+        <button id="pasteBtn" class="btn ghost">粘贴并解析</button>
         <button id="parseBtn" class="btn primary">解析</button>
       </div>
-      <p class="hint">抖音里点「分享 → 复制链接」，整段粘进来即可。数据只在你自己的电脑上处理，不经过任何第三方。</p>
+      <p class="hint">从抖音「分享 → 复制链接」获取作品。粘贴的 JSON 仅在本地服务解析。</p>
     </section>
 
-    <section id="status" class="status" hidden></section>
+    <section id="status" class="status" role="status" hidden></section>
+
+    <div id="inbox" hidden>
+      <label for="recent">最近推送</label>
+      <select id="recent"></select>
+    </div>
 
     <section id="result" class="card result" hidden>
       <div class="result-head">
         <img id="cover" class="cover" alt="封面" referrerpolicy="no-referrer" />
         <div class="meta">
           <span id="typeBadge" class="badge"></span>
+          <span id="source" class="source"></span>
           <div id="author" class="author"></div>
           <div class="desc-wrap">
             <div id="desc" class="desc"></div>
@@ -65,24 +80,61 @@
       </div>
 
       <div id="imageActions" class="actions" hidden>
-        <a id="dlCover2" class="btn ghost block">🖼️ 保存封面</a>
+        <div class="row">
+          <a id="dlCover2" class="btn ghost">🖼️ 保存封面</a>
+          <a id="dlAudio2" class="btn ghost">🎵 下载音频</a>
+        </div>
         <div id="imageGrid" class="grid"></div>
       </div>
     </section>
 
     <section class="card how">
       <details>
-        <summary>这些"去水印"工具的原理是什么？</summary>
+        <summary>浏览器扩展使用指南</summary>
         <ol>
-          <li>抖音存的原片<strong>本来就没有水印</strong>，水印是你点官方"下载"时才现加上去的。</li>
-          <li>分享短链接跳转后能拿到视频的真实 ID。</li>
-          <li>用这个 ID 请求抖音自己的接口，会返回一段 JSON——里面包含播放地址、封面、文案、音乐。</li>
-          <li>取其中的<strong>播放地址</strong>（而非下载地址），就是无水印原片。文案就是 JSON 里的 <code>desc</code> 字段。</li>
-          <li>那些小程序技术上和这个一样，广告纯粹是它们的盈利手段，跟功能无关。</li>
+          <li>在电脑上打开 <code>chrome://extensions</code> 或 <code>edge://extensions</code>，开启「开发者模式」。</li>
+          <li>点击「加载已解压的扩展程序」，选择项目里的 <code>browser-extension/</code> 文件夹。</li>
+          <li>打开或刷新抖音作品页。如需登录或验证，请在页面中自行完成。</li>
+          <li>在扩展中确认作品，点击「一键推送到本地下载助手」。回到此页就能下载或提取语音文案。默认地址为 <code>http://127.0.0.1:8000</code>，可在扩展中修改。</li>
+          <li>也可直接粘贴作品 JSON，例如扩展复制的内容或浏览器中已加载的 <code>aweme_detail</code>、<code>item_list</code> 响应。</li>
         </ol>
+      </details>
+      <details>
+        <summary>为什么有时无法直接解析分享链接？</summary>
+        <p>抖音有时只在正常打开的作品页中提供播放地址。可以通过浏览器扩展推送，也可以自行配置解析 API。助手优先使用作品的播放地址，无法去除已嵌入画面的水印。</p>
       </details>
     </section>
   </main>
+
+  <dialog id="settings" class="card" aria-labelledby="settingsTitle">
+    <form id="configForm" autocomplete="off">
+      <div class="toolbar">
+        <h2 id="settingsTitle">API &amp; Cookie 设置</h2>
+        <button id="cancelSettings" type="button" class="btn tiny ghost" aria-label="关闭设置">关闭</button>
+      </div>
+      <p class="hint">解析链接时，已启用的外部服务会收到作品 ID 或链接，可能产生费用。请只填写可信的服务地址。</p>
+      <fieldset id="configFields">
+        <label>TikHub API Base
+          <input id="tikhubApiBase" type="url" placeholder="https://api.tikhub.io" spellcheck="false" />
+        </label>
+        <label>TikHub API Key
+          <input id="tikhubApiKey" type="password" autocomplete="new-password" />
+        </label>
+        <label class="clear" hidden><input id="clearKey" type="checkbox" /> 清除已保存的密钥</label>
+        <label>Hybrid API Base
+          <input id="hybridApiBase" type="url" placeholder="http://127.0.0.1:8080" spellcheck="false" />
+          <small>Douyin_TikTok_Download_API 实例地址，留空停用</small>
+        </label>
+        <label>Douyin Cookie（可选）
+          <input id="douyinCookie" type="password" autocomplete="new-password" />
+        </label>
+        <label class="clear" hidden><input id="clearCookie" type="checkbox" /> 清除已保存的 Cookie</label>
+        <p class="hint">密钥和 Cookie 保存在本机服务的配置文件中，留空保留原值。Cookie 仅用于抖音官方请求。</p>
+      </fieldset>
+      <p id="configError" class="status error" role="alert" hidden></p>
+      <button id="saveSettings" class="btn primary block" type="submit">保存设置</button>
+    </form>
+  </dialog>
 
   <footer class="footer">本工具仅供个人学习与备份自己有权使用的内容，请勿用于侵权用途。</footer>
 

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "抖音下载助手",
+  "version": "1.1.0",
+  "description": "读取当前抖音页面已加载的作品，直接下载、复制 JSON 或推送到本地下载助手。",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_permissions": ["downloads"],
+  "host_permissions": [
+    "*://*.douyin.com/*",
+    "*://*.iesdouyin.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "action": {
+    "default_title": "提取当前抖音作品",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.douyin.com/*", "*://*.iesdouyin.com/*"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "js": ["inject.js"]
+    },
+    {
+      "matches": ["*://*.douyin.com/*", "*://*.iesdouyin.com/*"],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "js": ["content.js"]
+    }
+  ]
+}

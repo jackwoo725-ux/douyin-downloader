@@ -1,0 +1,88 @@
+:root {
+  --bg: #f5f5f7;
+  --panel: #fff;
+  --text: #1a1a1f;
+  --muted: #62626e;
+  --border: #dedee6;
+  --accent: #6544cf;
+  --soft: #f0eefc;
+  --alert: #b01d3e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f14;
+    --panel: #1a1a22;
+    --text: #f2f2f5;
+    --muted: #adaeba;
+    --border: #30303e;
+    --accent: #c8baff;
+    --soft: #30274a;
+    --alert: #ff9aaf;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none; }
+body {
+  width: 352px;
+  margin: 0;
+  padding: 16px;
+  font: 13px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+header, section, .meta, .row, form { display: flex; align-items: center; gap: 8px; }
+.brand { background: linear-gradient(135deg, #fe2c55, #25f4ee); border-radius: 8px; }
+h1 { font-size: 16px; margin: 0; flex: 1; }
+section {
+  margin-top: 14px;
+  background: var(--panel);
+  padding: 12px;
+  border-radius: 14px;
+  gap: 12px;
+  border: 1px solid var(--border);
+}
+#cover { object-fit: cover; border-radius: 8px; }
+.info { min-width: 0; }
+#type {
+  flex-shrink: 0;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+}
+#author { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+#desc {
+  margin: 6px 0 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+#status { margin: 12px 0; color: var(--muted); font-size: 12px; }
+#status.error { color: var(--alert); }
+button, input {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  padding: 9px 10px;
+  font: inherit;
+}
+button { font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:enabled:hover { border-color: var(--accent); }
+button:enabled:active { transform: scale(.98); }
+.primary { width: 100%; background: #de1845; border-color: transparent; color: white; font-size: 14px; }
+.row { margin-top: 8px; }
+.row button { flex: auto; font-size: 12px; padding-inline: 6px; }
+.link { color: var(--accent); background: transparent; border: none; font-size: 12px; padding: 0; }
+.link:hover { text-decoration: underline; }
+footer { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; position: relative; }
+summary { color: var(--muted); font-size: 12px; width: fit-content; cursor: pointer; }
+#open { position: absolute; right: 0; top: 12px; }
+form { margin-top: 10px; }
+input { flex: 1; min-width: 0; }

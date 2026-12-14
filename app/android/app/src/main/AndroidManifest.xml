@@ -6,6 +6,7 @@
         android:maxSdkVersion="28"/>
     <application
         android:label="抖音下载助手"
+        android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

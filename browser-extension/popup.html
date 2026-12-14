@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>抖音下载助手</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <svg class="brand" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 5v10m-4-4 4 4 4-4M6 19h12" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h1>抖音下载助手</h1>
+    <button id="refresh" class="link">重新读取</button>
+  </header>
+  <section id="preview" hidden>
+    <img id="cover" width="70" height="92" alt="" referrerpolicy="no-referrer" hidden>
+    <div class="info">
+      <div class="meta"><span id="type"></span><strong id="author"></strong></div>
+      <p id="desc"></p>
+    </div>
+  </section>
+  <p id="status" role="status">正在读取当前作品…</p>
+  <button id="push" class="primary" disabled>一键推送到本地下载助手</button>
+  <div class="row">
+    <button id="download" disabled>直接下载无水印视频 / 图集</button>
+    <button id="copy" disabled>复制作品 JSON</button>
+  </div>
+  <footer>
+    <details>
+      <summary>助手地址</summary>
+      <form id="settings">
+        <input id="base" type="url" aria-label="下载助手地址" required spellcheck="false" value="http://127.0.0.1:8000">
+        <button>保存</button>
+      </form>
+    </details>
+    <button id="open" class="link">打开助手 ↗</button>
+  </footer>
+</body>
+</html>

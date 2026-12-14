@@ -1,115 +1,103 @@
-# 抖音下载助手 · DouyinHelper
+# 抖音下载助手 · DouyinHelper v1.1.0
 
-粘贴抖音分享链接 → 一键拿到**无水印视频、封面、文案、音频、图集**。
-没有广告、没有会员、没有服务器，数据只在你自己的设备上处理。
+保存视频、封面、音频和图集，复制文案与播放地址。Android 和 macOS 可以独立使用原生 App。电脑也可以用 Chrome / Edge 扩展搭配本地网页，或单独用扩展下载。
 
-> ⚠️ 仅供个人学习与备份**自己有权使用**的内容。请遵守抖音用户协议与相关法律，尊重原作者版权，切勿用于侵权、商用或二次分发。
+仅用于个人学习与备份自己有权使用的作品。请遵守平台规则，尊重原作者的版权和隐私。
 
-提供三种形态，任选其一：
+## 选择提取方式
 
-| 形态 | 平台 | 说明 |
-|------|------|------|
-| 📱 **原生 App** | 安卓 APK / Mac 应用 | 独立安装，不依赖电脑。见 [下载安装](#-下载安装原生-app) |
-| 🌐 **网页版** | Mac / 安卓浏览器 | 电脑跑一个本地小服务，手机同 WiFi 访问。见 [网页版](#-网页版mac--安卓浏览器) |
-| 🛠 **源码构建** | 全平台 | 自己编译。见 [从源码构建](#-从源码构建) |
+匿名分享页有时只显示「请尝试在抖音内观看」，旧的 iteminfo 接口也可能返回空响应。遇到这种情况，可以从以下两条途径获取作品。
 
----
+| 途径 | 原生 App | 电脑浏览器 |
+| --- | --- | --- |
+| 在可见页面提取 | 点「内置网页提取」，在抖音官网打开作品 | 用 [Chrome / Edge 扩展](browser-extension/) 读取当前标签页的作品 |
+| 配置解析服务 | 设置中填写自建 DouyinHelper 后端、TikHub 或 Hybrid | 在本机网页的「解析 API 设置」中填写 TikHub 或 Hybrid |
 
-## 一、原理：这些"去水印"工具是怎么实现的？
+网页提取只读取你正常打开的作品页面已经加载的响应、页面数据和可见媒体。**如需登录或验证，请在抖音页面自行完成。** 助手不会自动操作验证界面、生成反爬签名或伪装浏览器。视频优先使用作品的播放地址，无法去除已经嵌入画面的水印。若页面只提供临时 `blob:` 地址且没有可读的作品数据，请打开作品详情后重试。
 
-那些要看广告的小程序，技术上其实很简单，广告纯粹是它们的盈利手段：
+## 原生 App
 
-| 功能 | 原理 |
-|------|------|
-| **去水印** | 抖音存的原片**本来就没水印**，水印是点官方"下载"时才现加的。取「播放地址」而非「下载地址」，拿到的自然是无水印原片。 |
-| **下载视频** | 分享短链接跳转 → 拿到视频真实 ID → 请求抖音接口拿到一段 JSON → 里面就有播放地址。 |
-| **提取封面** | 同一段 JSON 里的 `cover` / `origin_cover` 字段。 |
-| **提取文案** | 同一段 JSON 里的 `desc` 字段（作者写的文字）。 |
+从 [Releases](../../releases) 下载 Android 安装包 `douyin-helper-android.apk` 或 macOS 磁盘映像 `douyin-helper-macos.dmg`。Mac 版拖入「应用程序」即可安装。构建产物未做 Apple 开发者签名和公证，请确认来源可信后使用。
 
-唯一会随抖音改版而失效的，是接口的反爬签名（`a_bogus`/`X-Bogus`）。本项目把这块逻辑全部收敛在一个文件里（App 是 [`app/lib/douyin.dart`](app/lib/douyin.dart)，网页版是 [`backend/douyin.py`](backend/douyin.py)），坏了只改一处。本项目采用的**分享页解析**主策略不需要签名，稳定性较好。
+1. 在抖音点「分享 → 复制链接」。回到 App 点「粘贴并解析」，也可以输入作品 ID 或完整的作品 JSON。
+2. 可直接点「内置网页提取」，也可以在解析失败后点「打开内置网页提取该视频」。等待页面加载。若没有自动返回，播放视频或打开图集后点「提取当前作品」。
+3. 在作品卡片上保存视频、音频或封面，点图集缩略图逐张保存。右上角齿轮可随时更改服务地址。
 
-## 二、📱 下载安装（原生 App）
+**Android** 保留了 MediaStore 直存。视频和图片会出现在系统相册，音频进入音乐库。对应目录为 `Movies/抖音下载助手`、`Pictures/抖音下载助手`、`Music/抖音下载助手`。Android 9 及以下按需申请写入权限，保存失败时回退到系统分享面板。**macOS** 默认保存到「下载」文件夹。
 
-到本仓库的 **[Releases](../../releases)** 页面下载：
+## 本地网页版
 
-### 安卓
-1. 下载 `douyin-helper-android.apk` 到手机。
-2. 点开安装，按提示允许「安装未知来源应用」。
+在仓库根目录运行，解析、接收推送和下载代理只依赖 Python 3 标准库。
 
-### Mac
-1. 下载 `douyin-helper-macos.dmg`，打开后把「抖音下载助手」拖进「应用程序」。
-2. 因为没做苹果开发者签名，首次打开会提示"无法验证/已损坏"。解决办法二选一：
-   - 在「访达」里找到 App，**右键 → 打开**，再点「打开」；或
-   - 终端执行：`xattr -dr com.apple.quarantine "/Applications/抖音下载助手.app"`
-
-> 安装包由 GitHub Actions 自动构建（见 [`.github/workflows/build.yml`](.github/workflows/build.yml)），源码可查、可自行编译，安全放心。
-
-### 怎么用
-抖音里点「分享 → 复制链接」，回到 App 点「粘贴」即可自动解析：
-- 视频：下载无水印视频 / 保存封面 / 下载音频 / 复制文案与直链。安卓直接保存到手机：视频和图片进相册（`Movies/抖音下载助手`、`Pictures/抖音下载助手`），音频进 `Music/抖音下载助手`；Mac 保存到「下载」文件夹。
-- 图集：逐张保存无水印图片。
-
-## 三、🌐 网页版（Mac + 安卓浏览器）
-
-不想装 App 时，可以在 Mac 上跑一个本地小服务，手机同 WiFi 直接用浏览器访问。**零第三方依赖，只要有 Python 3：**
-
-```bash
-cd 抖音视频下载
-./run.sh          # 或 python3 backend/main.py
+```sh
+python backend/main.py
+# macOS / Linux 也可使用 python3 backend/main.py 或 ./run.sh
 ```
 
-- Mac：浏览器打开终端提示的 `http://localhost:8000`。
-- 安卓：手机连**同一个 WiFi**，浏览器打开终端提示的 `http://192.168.x.x:8000`，可「添加到主屏幕」当 App 用。
+打开 [本机助手](http://localhost:8000)。默认监听 `0.0.0.0:8000`，可通过环境变量 `HOST` 和 `PORT` 修改。如果只在本机使用，建议设置 `HOST=127.0.0.1`。同一可信局域网内的手机可打开电脑的局域网地址，例如 `http://192.168.1.8:8000`，或把该地址填入 App 的「自建后端地址」。
 
-网页版还额外支持**语音转文字**（把视频里说的话转成文字），需先 `pip install faster-whisper`（已内置 ffmpeg 调用）。
+局域网访问没有账号隔离。能访问服务的设备可以查看最近推送、下载作品和使用已配置的解析额度，请勿将端口暴露到公网。只有在服务器本机通过 localhost 或 127.0.0.1 打开的页面可以修改解析设置。
 
-## 四、🛠 从源码构建
+**语音转文字** 是可选功能。将 `ffmpeg` 安装到系统 PATH，运行 `python -m pip install faster-whisper`，然后在视频卡片上点「提取语音文案」。首次使用会下载模型，默认模型为 `small`，可通过 `WHISPER_MODEL` 修改。
 
-### 原生 App（Flutter）
-```bash
+### Chrome / Edge 浏览器扩展
+
+1. 下载并解压仓库源码，进入 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」。
+2. 选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的 [browser-extension/](browser-extension/) 文件夹。
+3. 打开或刷新抖音官网的作品页。等视频或图集正常加载，点击扩展，在弹窗中核对作者、文案和类型。切换作品后可点「重新读取」。
+4. 选择「一键推送到本地下载助手」。默认推送至 `http://127.0.0.1:8000`，其他端口可在「助手地址」里设置。切回已打开的助手网页即可看到作品，也可点击「打开助手」。
+
+网页显示期间约每 2 秒检查一次新推送，切回标签页时立即检查。最近 20 条保存在服务内存中，重启即清空。推送只在点击按钮后发生。浏览器若提示本地网络权限，由你决定是否允许。
+
+无需运行 Python 服务也可「复制作品 JSON」或「直接下载无水印视频 / 图集」。直接下载时扩展会申请可选的下载权限。复制和推送无需此权限。
+
+### 手动粘贴 JSON
+
+把完整的 `aweme_detail`、`item_list`、`_ROUTER_DATA`、`RENDER_DATA` 响应或扩展复制的 JSON 粘贴到网页或 App 输入框。解析 JSON 不调用外部解析服务。示例中的地址只用于展示格式。
+
+```json
+{
+  "aweme_id": "7324602766213598501",
+  "desc": "示例作品",
+  "author": "示例作者",
+  "video_url": "https://v3.douyinvod.com/example.mp4",
+  "images": []
+}
+```
+
+图集填写 `images` 地址列表。还可提供 `cover` 和 `music_url`。请勿把 Cookie、请求头或密钥粘贴进作品输入框。媒体地址可能过期，过期后重新打开作品提取。
+
+## 解析 API 设置
+
+外部服务默认关闭。链接解析顺序为 App 自建后端（如有）→ 分享页 → TikHub Web / App v3 → Hybrid → iteminfo。未配置的服务会跳过。第三方服务会收到作品 ID 或链接，可能按请求计费。请使用可信地址，向外部服务发送密钥时优先使用 HTTPS。
+
+| 后端配置文件字段 | 环境变量 | 用途 |
+| --- | --- | --- |
+| `tikhub_api_base` | `TIKHUB_API_BASE` | 默认 `https://api.tikhub.io` |
+| `tikhub_api_key` | `TIKHUB_API_KEY` | 填写密钥后启用 TikHub [Web](https://docs.tikhub.io/186826141e0) 和 [App v3](https://docs.tikhub.io/186826219e0) 单作品接口 |
+| `hybrid_api_base` | `HYBRID_API_BASE` | [Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API) 实例地址，如 `http://127.0.0.1:8080` |
+| `douyin_cookie` | `DOUYIN_COOKIE` | 可选。仅用于抖音官网 HTTPS 请求，不发送到外部 API |
+
+只填写服务根地址，无需附加接口路径。App 和网页设置彼此独立。App 把 JSON 保存在应用支持目录。网页保存到已被 Git 忽略的 `backend/.douyin_config.json`，改动即时生效。文件中存在的字段优先于环境变量。密钥和 Cookie 留空保留原值，勾选清除会保存空值并停用对应环境变量。删除该字段可恢复环境变量。两端的设置文件均为本地明文，请妥善保管。
+
+| 本地接口 | 用法 |
+| --- | --- |
+| `POST /api/parse` | 提交 `{"url":"分享链接或 JSON 文本"}`，返回标准化作品 |
+| `GET /api/config`、`POST /api/config` | 读取脱敏状态或按上表字段保存。清除标记为 `clear_tikhub_api_key`、`clear_douyin_cookie` |
+| `POST /api/ingest` | 提交原始作品 JSON 或标准化作品，返回 `seq` 和 `item` |
+| `GET /api/ingested?since=0` | 返回序号大于 `since` 的 `items`。下一次请求使用上次返回的 `seq` |
+
+## 测试和构建
+
+```sh
+python backend/test_douyin.py
+node --test browser-extension/tests/observer.test.cjs
 cd app
 flutter pub get
-flutter build apk --release      # 安卓：build/app/outputs/flutter-apk/app-release.apk
-flutter build macos --release    # Mac：build/macos/Build/Products/Release/douyin_helper.app
-```
-需要 Flutter SDK。安卓还需 Android SDK + JDK 17；Mac 还需 Xcode。没有本地工具链也没关系——**推 tag 就能让 GitHub Actions 云端出包**：
-
-```bash
-git tag v1.0.0 && git push origin v1.0.0
-```
-构建完成后，安装包会自动出现在 Releases 页面。
-
-### 验证解析逻辑（不装 Flutter 也能跑）
-```bash
-cd app
-dart run tool/probe.dart '<抖音分享链接>'
+flutter test
+flutter build apk --release
+# 在安装了 Xcode 的 Mac 上运行
+flutter build macos --release
 ```
 
-## 五、解析失败了怎么办？
-
-抖音接口经常改。按可靠性从低到高：
-1. **改主策略**：解析逻辑都在 `app/lib/douyin.dart` / `backend/douyin.py`，结构清晰，跟着抖音新接口改即可。
-2. **网页版加 Cookie**：`export DOUYIN_COOKIE="浏览器里复制的抖音 Cookie"` 再启动，成功率更高。
-3. **网页版挂兜底引擎**：本地用 Docker 跑 [`Evil0ctal/Douyin_TikTok_Download_API`](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)（内置签名算法），设 `export HYBRID_API_BASE="http://127.0.0.1:8080"`，解析失败时自动转发给它。
-
-## 六、目录结构
-
-```
-.
-├── app/                     # Flutter 原生 App（安卓 + Mac）
-│   ├── lib/douyin.dart      #   解析核心（Dart 版）
-│   ├── lib/main.dart        #   界面
-│   └── tool/probe.dart      #   命令行验证脚本
-├── backend/                 # 网页版后端（零依赖 Python）
-│   ├── main.py              #   本地服务器 + 下载代理 + 语音识别
-│   ├── douyin.py            #   解析核心（Python 版）
-│   └── test_douyin.py       #   单元测试
-├── frontend/                # 网页版前端（PWA）
-├── .github/workflows/       # 云端自动构建安装包
-├── run.sh
-└── README.md
-```
-
-## 免责声明
-
-本项目仅用于技术学习与研究，以及个人对**自己有权使用**内容的备份。使用者需自行承担合规责任，因滥用导致的任何后果由使用者负责，作者不承担任何责任。
+[GitHub Actions](.github/workflows/build.yml) 使用 Flutter 3.44.9 stable，Android 使用 JDK 17 和 Android SDK。合并到 main 时运行测试并构建两端应用。推送 `v*` 标签后，测试与构建均通过才会发布 APK 和 DMG。

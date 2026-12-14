@@ -44,62 +44,174 @@ function dlUrl(url, kind, filename) {
   return "/api/download?" + q.toString();
 }
 
-function triggerDownload(href) {
-  const a = document.createElement("a");
-  a.href = href;
-  a.setAttribute("download", "");
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+function setStatus(kind, message = "") {
+  const status = $("status");
+  status.hidden = !kind;
+  status.className = "status " + (kind || "");
+  status.textContent = message;
+  if (kind === "loading") {
+    const spinner = document.createElement("span");
+    spinner.className = "spinner";
+    status.prepend(spinner);
+  }
 }
 
-function setStatus(kind, html) {
-  const s = $("status");
-  if (!kind) {
-    s.hidden = true;
-    return;
-  }
-  s.hidden = false;
-  s.className = "status " + kind;
-  s.innerHTML = html;
+async function request(path, data) {
+  const response = await fetch(path, data ? {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  } : { cache: "no-store" });
+  const result = await response.json();
+  if (!response.ok || !result.success) throw new Error(result.error || "请求失败");
+  return result;
 }
+
+// ---------- 解析设置 ----------
+const settings = $("settings");
+function showChannels(config) {
+  const channels = [];
+  if (config.has_tikhub_key) channels.push("TikHub");
+  if (config.hybrid_api_base) channels.push("Hybrid");
+  $("channel").classList.toggle("enabled", channels.length > 0);
+  $("channel").textContent = (channels.length
+    ? "已配置 " + channels.join(" / ") + " API"
+    : "未配置外部 API · 可用浏览器扩展提取") + (config.has_douyin_cookie ? " · Cookie" : "");
+}
+
+function configError(message) {
+  $("configError").textContent = message;
+  $("configError").hidden = !message;
+}
+
+const secrets = [
+  ["tikhubApiKey", "clearKey", "has_tikhub_key"],
+  ["douyinCookie", "clearCookie", "has_douyin_cookie"],
+];
+for (const [id, clear] of secrets) {
+  $(clear).onchange = () => { $(id).disabled = $(clear).checked; };
+}
+
+$("openSettings").onclick = async () => {
+  $("configFields").disabled = true;
+  $("saveSettings").disabled = true;
+  configError("");
+  settings.showModal();
+  try {
+    const cfg = await request("/api/config");
+    showChannels(cfg);
+    $("hybridApiBase").value = cfg.hybrid_api_base;
+    $("tikhubApiBase").value = cfg.tikhub_api_base;
+    for (const [id, clear, has] of secrets) {
+      $(id).disabled = false;
+      $(id).placeholder = cfg[has] ? "已设置 · 留空保留" : "未设置";
+      $(clear).parentElement.hidden = !cfg[has];
+    }
+    $("configFields").disabled = $("saveSettings").disabled = !cfg.can_edit;
+    if (!cfg.can_edit) configError("请在运行服务的电脑上打开 localhost 修改设置。");
+  } catch (err) {
+    configError(err.message);
+  }
+};
+$("cancelSettings").onclick = () => settings.close();
+settings.onclose = () => $("configForm").reset();
+$("configForm").onsubmit = async (event) => {
+  event.preventDefault();
+  if ($("saveSettings").disabled) return;
+  $("saveSettings").disabled = true;
+  try {
+    const cfg = await request("/api/config", {
+      tikhub_api_base: $("tikhubApiBase").value.trim(),
+      tikhub_api_key: $("tikhubApiKey").value.trim(),
+      hybrid_api_base: $("hybridApiBase").value.trim(),
+      douyin_cookie: $("douyinCookie").value.trim(),
+      clear_tikhub_api_key: $("clearKey").checked,
+      clear_douyin_cookie: $("clearCookie").checked,
+    });
+    showChannels(cfg);
+    settings.close();
+    toast("设置已保存");
+  } catch (err) {
+    configError(err.message);
+  } finally {
+    $("saveSettings").disabled = false;
+  }
+};
+request("/api/config").then(showChannels).catch(() => {
+  $("channel").textContent = "无法读取解析设置";
+});
+
+// ---------- 扩展推送 ----------
+let since = 0;
+let polling = false;
+let recent = [];
+
+async function poll() {
+  if (document.hidden || polling) return;
+  polling = true;
+  try {
+    const data = await request("/api/ingested?since=" + since);
+    since = data.seq;
+    if (!data.items.length) return;
+    recent = [...data.items.reverse(), ...recent].slice(0, 20);
+    const options = recent.map((item) => {
+      const label = [item.author, item.desc || item.aweme_id].filter(Boolean).join(" · ");
+      return new Option(label.slice(0, 52) || "未命名作品", item.seq);
+    });
+    $("recent").replaceChildren(...options);
+    $("inbox").hidden = false;
+    render(recent[0]);
+    toast("已收到推送");
+  } catch {
+    // 本地服务重启时等待下次轮询，保留当前结果。
+  } finally {
+    polling = false;
+  }
+}
+
+$("recent").onchange = () => render(recent[$("recent").selectedIndex]);
+document.addEventListener("visibilitychange", poll);
+setInterval(poll, 2000);
 
 // ---------- 解析 ----------
+let revision = 0;
 async function parse() {
   const text = $("input").value.trim();
   if (!text) {
-    toast("请先粘贴链接");
+    toast("请先粘贴分享链接或 JSON");
     return;
   }
+  const version = ++revision;
+  current = null;
   $("result").hidden = true;
   $("parseBtn").disabled = true;
-  setStatus("loading", '<span class="spinner"></span>正在解析…');
-
+  setStatus("loading", "正在解析…");
   try {
-    const resp = await fetch("/api/parse", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: text }),
-    });
-    const data = await resp.json();
-    if (!data.success) {
-      setStatus("error", "解析失败：\n" + (data.error || "未知错误"));
-      return;
-    }
-    current = data;
-    render(data);
-    setStatus(null);
-  } catch (e) {
-    setStatus("error", "网络错误：" + e.message);
+    const data = await request("/api/parse", { url: text });
+    if (version === revision) render(data);
+  } catch (err) {
+    if (version === revision) setStatus("error", err.message);
   } finally {
-    $("parseBtn").disabled = false;
+    if (version === revision) $("parseBtn").disabled = false;
   }
 }
 
+const transcribeLabel = $("transcribeBtn").textContent;
 function render(d) {
-  const base = sanitize(d.author) + "_" + (d.aweme_id || "douyin");
-
-  $("cover").src = d.cover || "/icon.svg";
+  revision++;
+  current = d;
+  $("parseBtn").disabled = false;
+  $("transcribeBtn").textContent = transcribeLabel;
+  $("recent").value = d.seq || "";
+  setStatus(null);
+  const base = sanitize(d.author) + "_" + sanitize(d.aweme_id || "douyin");
+  const sources = {
+    ingest: "浏览器推送", json: "作品 JSON", hybrid: "Hybrid", tikhub: "TikHub",
+    share_page: "分享页", iteminfo_api: "作品接口",
+  };
+  $("source").textContent = sources[d.strategy] || "";
+  // 预览也经过白名单代理，避免任意推送触发浏览器直接访问第三方 URL。
+  $("cover").src = d.cover ? dlUrl(d.cover, "cover", base) : "/icon.svg";
   $("typeBadge").textContent = d.type === "images" ? "图集" : "视频";
   $("author").textContent = d.author ? "@" + d.author : "";
   $("desc").textContent = d.desc || "";
@@ -109,15 +221,18 @@ function render(d) {
   $("imageActions").hidden = isVideo;
   $("transcript").hidden = true;
 
+  for (const id of ["dlCover", "dlCover2"]) {
+    $(id).hidden = !d.cover;
+    if (d.cover) $(id).href = dlUrl(d.cover, "cover", base + ".jpg");
+  }
+  for (const id of ["dlAudio", "dlAudio2"]) {
+    $(id).hidden = !d.music_url;
+    if (d.music_url) $(id).href = dlUrl(d.music_url, "audio", base + ".mp3");
+  }
   if (isVideo) {
-    $("dlVideo").href = d.video_url ? dlUrl(d.video_url, "video", base + ".mp4") : "#";
-    $("dlVideo").style.display = d.video_url ? "" : "none";
-    $("dlCover").href = d.cover ? dlUrl(d.cover, "cover", base + ".jpg") : "#";
-    $("dlAudio").href = d.music_url ? dlUrl(d.music_url, "audio", base + ".mp3") : "#";
-    $("dlAudio").style.display = d.music_url ? "" : "none";
-    $("transcribeBtn").disabled = !d.video_url;
+    $("dlVideo").href = dlUrl(d.video_url, "video", base + ".mp4");
+    $("transcribeBtn").disabled = false;
   } else {
-    $("dlCover2").href = d.cover ? dlUrl(d.cover, "cover", base + ".jpg") : "#";
     const grid = $("imageGrid");
     grid.innerHTML = "";
     (d.images || []).forEach((u, i) => {
@@ -126,7 +241,9 @@ function render(d) {
       a.setAttribute("download", "");
       const img = document.createElement("img");
       img.referrerPolicy = "no-referrer";
-      img.src = u;
+      img.src = a.href;
+      img.loading = "lazy";
+      img.alt = "图片 " + (i + 1);
       a.appendChild(img);
       grid.appendChild(a);
     });
@@ -140,7 +257,7 @@ async function transcribe() {
   if (!current || !current.video_url) return;
   const btn = $("transcribeBtn");
   btn.disabled = true;
-  const original = btn.textContent;
+  const version = revision;
   btn.innerHTML = '<span class="spinner"></span>识别中…（首次需下载模型，可能要一两分钟）';
   try {
     const resp = await fetch("/api/transcribe", {
@@ -149,6 +266,7 @@ async function transcribe() {
       body: JSON.stringify({ url: current.video_url }),
     });
     const data = await resp.json();
+    if (version !== revision) return;
     if (data.success) {
       $("transcript").hidden = false;
       $("transcriptText").textContent = data.text || "（未识别到语音）";
@@ -162,10 +280,12 @@ async function transcribe() {
       $("transcriptText").textContent = data.error || "未知错误";
     }
   } catch (e) {
-    toast("网络错误");
+    if (version === revision) toast("网络错误");
   } finally {
-    btn.disabled = false;
-    btn.textContent = original;
+    if (version === revision) {
+      btn.disabled = false;
+      btn.textContent = transcribeLabel;
+    }
   }
 }
 
@@ -193,13 +313,7 @@ $("copyUrl").addEventListener("click", () => copyText(current && current.video_u
 $("copyTranscript").addEventListener("click", () => copyText($("transcriptText").textContent));
 $("transcribeBtn").addEventListener("click", transcribe);
 
-// video / cover / audio 下载走 <a href>，但要拦截空链接
-for (const id of ["dlVideo", "dlCover", "dlAudio", "dlCover2"]) {
-  $(id).addEventListener("click", (e) => {
-    const href = e.currentTarget.getAttribute("href");
-    if (!href || href === "#") {
-      e.preventDefault();
-      toast("该内容不可用");
-    }
-  });
-}
+$("cover").onerror = () => {
+  if ($("cover").getAttribute("src") !== "/icon.svg") $("cover").src = "/icon.svg";
+};
+poll();

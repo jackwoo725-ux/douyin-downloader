@@ -25,6 +25,9 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+input, select { font: inherit; color: inherit; }
 html, body { margin: 0; padding: 0; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
@@ -36,11 +39,11 @@ body {
 }
 
 .hero {
-  background: linear-gradient(120deg, var(--primary), var(--primary-2));
+  background: linear-gradient(115deg, #de1849, #8f467a 52%, #087e82);
   color: #fff;
   padding: calc(20px + env(safe-area-inset-top)) 20px 22px;
 }
-.logo { display: flex; align-items: center; gap: 12px; max-width: 720px; margin: 0 auto; }
+.logo { display: flex; align-items: center; gap: 12px; max-width: 688px; margin: 0 auto; }
 .logo img { border-radius: 10px; background: rgba(255,255,255,.15); padding: 4px; }
 .hero h1 { font-size: 20px; margin: 0; font-weight: 700; }
 .hero p { margin: 2px 0 0; font-size: 13px; opacity: .92; }
@@ -138,9 +141,11 @@ textarea:focus { outline: 2px solid var(--primary); border-color: transparent; }
 .grid a::after { content: "⬇"; position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.55); color: #fff; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
 
 .how summary { cursor: pointer; font-weight: 600; }
+.how details + details { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.how p { color: var(--muted); font-size: 14px; }
 .how ol { margin: 12px 0 0; padding-left: 20px; font-size: 14px; color: var(--muted); }
 .how li { margin-bottom: 6px; }
-.how code { background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+.how code { overflow-wrap: anywhere; background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
 
 .footer { text-align: center; font-size: 12px; color: var(--muted); padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
 
@@ -151,3 +156,44 @@ textarea:focus { outline: 2px solid var(--primary); border-color: transparent; }
   pointer-events: none;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(-4px); }
+
+.toolbar, #inbox {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+}
+.input-card .toolbar { margin-bottom: 14px; }
+.toolbar .btn { flex-shrink: 0; border-radius: 9px; min-height: 34px; }
+.channel, .source, #inbox label { color: var(--muted); font-size: 12px; }
+.channel::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: currentColor; vertical-align: 1px;
+}
+.channel.enabled::before { background: #13af87; }
+.source { margin-left: 5px; }
+#inbox { margin-bottom: -6px; }
+#inbox label { white-space: nowrap; }
+#recent { min-width: 0; max-width: 80%; font-size: 13px; text-overflow: ellipsis; }
+#settings {
+  color: var(--text); width: min(460px, calc(100% - 28px)); padding: 22px;
+  max-height: 90vh; max-height: 90dvh; overflow: auto;
+}
+#settings::backdrop { background: rgba(13, 13, 25, .52); }
+#settings h2 { margin: 0; font-size: 18px; }
+#settings fieldset { min-width: 0; padding: 0; margin: 0 0 20px; border: 0; }
+#settings label { display: block; margin-top: 16px; font-size: 14px; font-weight: 600; }
+#settings small, #settings .clear { color: var(--muted); font-size: 12px; font-weight: 400; }
+#settings .clear { display: flex; align-items: center; margin-top: 6px; gap: 4px; }
+#settings input:not([type="checkbox"]), #recent {
+  padding: 9px 11px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+}
+#settings input:not([type="checkbox"]) {
+  display: block; width: 100%; font-size: 15px; margin-top: 5px; font-weight: 400;
+}
+#settings input[type="checkbox"] { accent-color: var(--primary); margin: 0; }
+#settings input:disabled { opacity: .55; }
+@media (max-width: 480px) {
+  main { padding: 12px; gap: 12px; }
+  .actions .row { flex-wrap: wrap; gap: 6px; }
+  .actions .row .btn { font-size: 13px; padding: 10px 6px; flex-basis: 88px; }
+  .cover { width: 84px; height: 112px; }
+  .channel { max-width: 13em; }
+}

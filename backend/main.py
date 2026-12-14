@@ -4,7 +4,10 @@
 
 零第三方依赖，直接 `python3 backend/main.py` 就能跑。
 
-提供 4 类接口：
+主要接口：
+  GET/POST /api/config       -> 解析设置（仅本机可修改）
+  POST /api/ingest           -> 接收浏览器扩展的作品
+  GET  /api/ingested         -> 按序号读取最新推送
   GET  /                     -> 网页前端（Mac 浏览器 / 安卓浏览器都能打开）
   POST /api/parse            -> 解析分享链接，返回无水印直链、封面、文案等
   GET  /api/download         -> 下载代理：把抖音 CDN 的文件转发给浏览器（带白名单）
@@ -13,14 +16,17 @@
 绑定 0.0.0.0，所以同一个 WiFi 下的安卓手机可以用 http://<你Mac的IP>:8000 访问。
 """
 
-import os
-import io
-import re
+from collections import deque
+import itertools
 import json
 import mimetypes
+import os
 import posixpath
+import re
 import subprocess
 import tempfile
+import threading
+import time
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,20 +45,28 @@ ALLOWED_SUFFIXES = (
     "iesdouyin.com", "amemv.com", "snssdk.com", "byteimg.com", "pstatp.com",
     "bytecdn.cn", "bytedance.com", "bytednsdoc.com", "365yg.com", "ixigua.com",
     "zjcdn.com", "zijieapi.com", "ibyteimg.com", "toutiaovod.com",
+    "bytegecko.com", "bdxiguaimg.com", "bdxiguavod.com",
 )
 
 
+_ingested = deque(maxlen=20)
+_ingest_lock = threading.Lock()
+# 毫秒起点让已打开的页面在服务器重启后仍可继续接收推送。
+_sequence = itertools.count(int(time.time() * 1000))
+
+
 def host_allowed(url):
-    try:
-        host = urllib.parse.urlparse(url).hostname or ""
-    except Exception:
+    if not isinstance(url, str) or not douyin.valid_url(url):
         return False
-    host = host.lower()
+    parts = urllib.parse.urlsplit(url)
+    if parts.port not in (None, 80, 443):
+        return False
+    host = parts.hostname
     return any(host == s or host.endswith("." + s) for s in ALLOWED_SUFFIXES)
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DouyinHelper/1.0"
+    server_version = "DouyinHelper/1.1.0"
 
     # ----- 通用回复工具 -----
     def _send_json(self, obj, status=200):
@@ -60,7 +74,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        if self.path.split("?")[0] == "/api/ingest":
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
 
@@ -74,9 +90,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def log_message(self, fmt, *args):
-        # 精简日志
-        print("[%s] %s" % (self.address_string(), fmt % args))
+    def log_request(self, code="-", size="-"):
+        # 不记录媒体链接里的临时令牌，也不让正常轮询刷屏。
+        path = self.path.partition("?")[0]
+        if path != "/api/ingested" or code != 200:
+            self.log_message("%s %s %s", self.command, path, code)
 
     # ----- CORS 预检 -----
     def do_OPTIONS(self):
@@ -84,9 +102,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
         self.end_headers()
 
-    # ----- GET 路由 -----
+    def _can_edit_config(self):
+        # 服务也向局域网开放解析。只有本机同源页面或本机命令行可以修改 API 目标和凭据。
+        host = self.headers.get("Host", "").lower()
+        origin = self.headers.get("Origin")
+        return (self.client_address[0] in ("127.0.0.1", "::1")
+                and host.split(":")[0] in ("localhost", "127.0.0.1")
+                and (origin is None or origin == "http://" + host))
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -94,15 +120,63 @@ class Handler(BaseHTTPRequestHandler):
             return self._handle_download(urllib.parse.parse_qs(parsed.query))
         if path == "/api/health":
             return self._send_json({"ok": True})
+        if path == "/api/config":
+            try:
+                status = douyin.config_status()
+            except (OSError, ValueError):
+                return self._send_json({"success": False, "error": "请检查后端配置文件和环境变量"}, 500)
+            return self._send_json({**status, "can_edit": self._can_edit_config()})
+        if path == "/api/ingested":
+            try:
+                since = int(urllib.parse.parse_qs(parsed.query).get("since", ["0"])[0])
+            except ValueError:
+                return self._send_json({"success": False, "error": "since 必须是整数"}, 400)
+            with _ingest_lock:
+                items = [i for i in _ingested if i["seq"] > since]
+                seq = _ingested[-1]["seq"] if _ingested else 0
+            return self._send_json({"success": True, "seq": seq, "items": items})
         return self._serve_static(path)
 
-    # ----- POST 路由 -----
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= 8 * 1024 * 1024:
+            raise ValueError
+        payload = json.loads(self.rfile.read(length))
+        if not isinstance(payload, dict):
+            raise ValueError
+        return payload
+
     def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/api/parse":
-            return self._handle_parse()
-        if parsed.path == "/api/transcribe":
-            return self._handle_transcribe()
+        path = urllib.parse.urlparse(self.path).path
+        origin = self.headers.get("Origin")
+        if path != "/api/ingest" and origin and origin != "http://" + self.headers.get("Host", ""):
+            return self._send_json({"success": False, "error": "仅推送接口允许跨站提交"}, 403)
+        if path == "/api/config" and not self._can_edit_config():
+            return self._send_json({"success": False, "error": "请在服务器本机打开 localhost 修改设置"}, 403)
+        try:
+            payload = self._read_json()
+        except (ValueError, RecursionError):
+            return self._send_json({"success": False, "error": "请提交 8 MB 以内的 JSON 对象"}, 400)
+
+        if path == "/api/config":
+            try:
+                return self._send_json(douyin.update_config(payload))
+            except (OSError, ValueError):
+                return self._send_json({"success": False, "error": "无法保存，请检查 API 地址、设置格式及文件权限"}, 400)
+        if path == "/api/ingest":
+            try:
+                item = douyin.normalize_item(payload)
+            except (douyin.ParseError, RecursionError):
+                return self._send_json({"success": False, "error": "未找到可下载的作品数据"}, 400)
+            item["strategy"] = "ingest"
+            with _ingest_lock:
+                seq = next(_sequence)
+                _ingested.append({"seq": seq, **item})
+            return self._send_json({"success": True, "seq": seq, "item": item})
+        if path == "/api/parse":
+            return self._handle_parse(payload)
+        if path == "/api/transcribe":
+            return self._handle_transcribe(payload)
         self._send_json({"success": False, "error": "未知接口"}, 404)
 
     # ----- 静态文件 -----
@@ -111,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
             path = "/index.html"
         # 防目录穿越
         safe = posixpath.normpath(path).lstrip("/")
-        if safe.startswith("..") or "/../" in ("/" + safe):
+        if safe.startswith("..") or "\\" in safe or ":" in safe:
             return self._send_json({"error": "非法路径"}, 400)
         full = os.path.join(FRONTEND_DIR, safe)
         if not os.path.isfile(full):
@@ -124,16 +198,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send_bytes(data, ctype or "application/octet-stream")
 
     # ----- 解析 -----
-    def _handle_parse(self):
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length) if length else b"{}"
-            payload = json.loads(raw.decode("utf-8") or "{}")
-        except Exception as e:
-            return self._send_json({"success": False, "error": f"请求格式错误: {e}"}, 400)
-
-        text = (payload.get("url") or payload.get("text") or "").strip()
-        if not text:
+    def _handle_parse(self, payload):
+        text = payload.get("url") or payload.get("text")
+        if not isinstance(text, str) or not text.strip():
             return self._send_json({"success": False, "error": "请粘贴抖音分享链接或文案"}, 400)
 
         try:
@@ -141,9 +208,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(result)
         except douyin.ParseError as e:
             return self._send_json({"success": False, "error": str(e)}, 200)
-        except Exception as e:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             return self._send_json(
-                {"success": False, "error": f"{type(e).__name__}: {e}"}, 200
+                {"success": False, "error": "解析失败，请检查链接和解析 API 设置"}, 200
             )
 
     # ----- 下载代理 -----
@@ -158,13 +225,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"error": "该域名不在允许列表内"}, 403)
 
         headers = {
-            "User-Agent": douyin.MOBILE_UA,
+            "User-Agent": douyin.USER_AGENT,
             # 视频 CDN 通常不能带 Referer，否则 403；图片则无所谓。这里统一不带。
             "Accept": "*/*",
         }
         req = urllib.request.Request(url, headers=headers)
         try:
-            upstream = urllib.request.urlopen(req, timeout=30)
+            upstream = urllib.request.build_opener(douyin.CheckedRedirect(host_allowed)).open(req, timeout=30)
         except Exception as e:  # noqa: BLE001
             return self._send_json({"error": f"拉取失败: {e}"}, 502)
 
@@ -200,15 +267,9 @@ class Handler(BaseHTTPRequestHandler):
             upstream.close()
 
     # ----- 语音识别（可选） -----
-    def _handle_transcribe(self):
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-        except Exception as e:
-            return self._send_json({"success": False, "error": f"请求格式错误: {e}"}, 400)
-
-        url = (payload.get("url") or "").strip()
-        if not url or not host_allowed(url):
+    def _handle_transcribe(self, payload):
+        url = payload.get("url")
+        if not host_allowed(url):
             return self._send_json({"success": False, "error": "缺少合法的视频直链"}, 400)
 
         try:
@@ -255,8 +316,9 @@ def _transcribe(video_url):
         video_path = os.path.join(tmp, "v.mp4")
         wav_path = os.path.join(tmp, "a.wav")
 
-        req = urllib.request.Request(video_url, headers={"User-Agent": douyin.MOBILE_UA})
-        with urllib.request.urlopen(req, timeout=60) as up, open(video_path, "wb") as f:
+        req = urllib.request.Request(video_url, headers={"User-Agent": douyin.USER_AGENT})
+        opener = urllib.request.build_opener(douyin.CheckedRedirect(host_allowed))
+        with opener.open(req, timeout=60) as up, open(video_path, "wb") as f:
             while True:
                 chunk = up.read(256 * 1024)
                 if not chunk:

@@ -5,14 +5,22 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'config_store.dart';
 import 'douyin.dart';
+import 'settings_dialog.dart';
+import 'webview_extractor.dart';
 
-void main() => runApp(const DouyinApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(DouyinApp(config: await loadAppConfig()));
+}
 
 const _brand = Color(0xFFFE2C55);
 
 class DouyinApp extends StatelessWidget {
-  const DouyinApp({super.key});
+  const DouyinApp({super.key, this.config = const AppConfig()});
+
+  final AppConfig config;
 
   @override
   Widget build(BuildContext context) {
@@ -29,19 +37,23 @@ class DouyinApp extends StatelessWidget {
         brightness: Brightness.dark,
         useMaterial3: true,
       ),
-      home: const HomePage(),
+      home: HomePage(config: config),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, required this.config});
+
+  final AppConfig config;
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
   final _controller = TextEditingController();
+  late AppConfig _config = widget.config;
   bool _loading = false;
   String? _error;
   Aweme? _result;
@@ -63,7 +75,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _parse() async {
     final text = _controller.text.trim();
     if (text.isEmpty) {
-      _snack('请先粘贴抖音分享链接');
+      _snack('请先粘贴抖音分享链接或作品 JSON');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -73,7 +85,7 @@ class _HomePageState extends State<HomePage> {
       _result = null;
     });
     try {
-      final r = await DouyinApi.parse(text);
+      final r = await DouyinApi.parse(text, config: _config);
       if (mounted) setState(() => _result = r);
     } on ParseException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -86,12 +98,47 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted || _loading) return;
     final t = data?.text?.trim();
     if (t != null && t.isNotEmpty) {
       _controller.text = t;
       await _parse();
     } else {
       _snack('剪贴板是空的');
+    }
+  }
+
+  Future<void> _settings() async {
+    final next = await showDialog<AppConfig>(
+      context: context,
+      builder: (_) => SettingsDialog(config: _config),
+      barrierDismissible: false,
+    );
+    if (!mounted || next == null) return;
+    setState(() => _config = next);
+    _snack('解析设置已保存');
+  }
+
+  Future<void> _extractInWebView() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _loading = true);
+    try {
+      final uri = await DouyinApi.webViewUri(_controller.text.trim());
+      if (!mounted) return;
+      final item = await Navigator.of(context).push<Aweme>(
+        MaterialPageRoute(builder: (_) => WebViewExtractPage(uri: uri)),
+      );
+      if (!mounted || item == null) return;
+      setState(() {
+        _error = null;
+        _result = item;
+      });
+    } on ParseException catch (e) {
+      _snack(e.message);
+    } catch (_) {
+      _snack('无法打开内置网页，请检查抖音链接后重试');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -110,10 +157,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<File> _downloadToFile(String url, String filename) async {
-    final client = HttpClient()..userAgent = mobileUA;
+    final client = HttpClient()..userAgent = appUserAgent;
     try {
       final req = await client.getUrl(Uri.parse(url));
-      req.headers.set(HttpHeaders.userAgentHeader, mobileUA);
       final resp = await req.close();
       if (resp.statusCode >= 400) {
         throw '下载失败（HTTP ${resp.statusCode}）';
@@ -194,10 +240,31 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('抖音下载助手'),
+        leading: const Icon(Icons.download_rounded, size: 30),
+        titleSpacing: 0,
+        foregroundColor: Colors.white,
+        flexibleSpace: const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [_brand, Color(0xFF236A78)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: '解析 API 设置',
+            onPressed: _loading ? null : _settings,
+            icon: const Icon(Icons.settings),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
-            SliverToBoxAdapter(child: _header()),
             SliverPadding(
               padding: const EdgeInsets.all(16),
               sliver: SliverList(
@@ -205,7 +272,7 @@ class _HomePageState extends State<HomePage> {
                   _inputCard(scheme),
                   const SizedBox(height: 16),
                   if (_loading) _loadingCard(),
-                  if (_error != null) _errorCard(scheme),
+                  if (!_loading && _error != null) _errorCard(scheme),
                   if (_result != null) _resultCard(scheme),
                   const SizedBox(height: 24),
                   _howCard(scheme),
@@ -214,7 +281,9 @@ class _HomePageState extends State<HomePage> {
                     child: Text(
                       '仅供个人学习与备份自己有权使用的内容',
                       style: TextStyle(
-                          fontSize: 12, color: scheme.onSurfaceVariant),
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -223,38 +292,6 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _header() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [_brand, Color(0xFF25F4EE)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.download_rounded, color: Colors.white, size: 34),
-          SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('抖音下载助手',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold)),
-              Text('无水印视频 · 封面 · 文案 · 音频 · 图集',
-                  style: TextStyle(color: Colors.white70, fontSize: 13)),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -268,33 +305,41 @@ class _HomePageState extends State<HomePage> {
           children: [
             TextField(
               controller: _controller,
+              readOnly: _loading,
               maxLines: 3,
               minLines: 2,
               decoration: const InputDecoration(
-                hintText: '粘贴抖音分享内容，例如：\n7.68 复制打开抖音… https://v.douyin.com/xxxx/',
+                labelText: '抖音分享内容、作品 ID 或 JSON',
+                hintText: '例如 https://v.douyin.com/xxxx/',
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
               children: [
+                FilledButton(
+                  onPressed: _loading ? null : _parse,
+                  child: const Text('解析'),
+                ),
                 OutlinedButton.icon(
                   onPressed: _loading ? null : _paste,
                   icon: const Icon(Icons.content_paste),
-                  label: const Text('粘贴'),
+                  label: const Text('粘贴并解析'),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _loading ? null : _parse,
-                    child: const Text('解析'),
-                  ),
+                FilledButton.tonalIcon(
+                  onPressed: _loading ? null : _extractInWebView,
+                  icon: const Icon(Icons.language),
+                  label: const Text('内置网页提取'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Text('抖音里点「分享 → 复制链接」，整段粘进来即可。',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            Text(
+              '在抖音点「分享 → 复制链接」，可直接粘贴整段分享文案。',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
           ],
         ),
       ),
@@ -309,9 +354,10 @@ class _HomePageState extends State<HomePage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2)),
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
             SizedBox(width: 12),
             Text('正在解析…'),
           ],
@@ -325,16 +371,23 @@ class _HomePageState extends State<HomePage> {
       color: scheme.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.error_outline, color: scheme.onErrorContainer),
-            const SizedBox(width: 12),
-            Expanded(
-              child: SelectableText(
-                _error!,
-                style: TextStyle(color: scheme.onErrorContainer, fontSize: 13),
-              ),
+            SelectableText(
+              _error!,
+              style: TextStyle(color: scheme.onErrorContainer, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _extractInWebView,
+              icon: const Icon(Icons.language),
+              label: const Text('打开内置网页提取该视频'),
+            ),
+            TextButton.icon(
+              onPressed: _settings,
+              icon: const Icon(Icons.settings),
+              label: const Text('配置解析 API'),
             ),
           ],
         ),
@@ -344,7 +397,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _resultCard(ColorScheme scheme) {
     final d = _result!;
-    final base = '${_sanitize(d.author)}_${d.awemeId}';
+    final base = _sanitize('${d.author}_${d.awemeId}');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -362,7 +415,7 @@ class _HomePageState extends State<HomePage> {
                           width: 96,
                           height: 128,
                           fit: BoxFit.cover,
-                          headers: const {'User-Agent': mobileUA},
+                          headers: const {'User-Agent': appUserAgent},
                           errorBuilder: (_, __, ___) => _coverFallback(scheme),
                         )
                       : _coverFallback(scheme),
@@ -374,22 +427,28 @@ class _HomePageState extends State<HomePage> {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: scheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(999),
                         ),
-                        child: Text(d.isImages ? '图集' : '视频',
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: scheme.onSecondaryContainer)),
+                        child: Text(
+                          d.isImages ? '图集' : '视频',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 8),
                       if (d.author.isNotEmpty)
-                        Text('@${d.author}',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                          '@${d.author}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       const SizedBox(height: 6),
                       SelectableText(
                         d.desc.isEmpty ? '（无文案）' : d.desc,
@@ -398,9 +457,10 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 6),
                       TextButton.icon(
                         style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         onPressed: () => _copy(d.desc, '文案'),
                         icon: const Icon(Icons.copy, size: 16),
                         label: const Text('复制文案'),
@@ -432,7 +492,8 @@ class _HomePageState extends State<HomePage> {
       FilledButton.icon(
         onPressed: busy != null
             ? null
-            : () => _saveOrShare(d.videoUrl, 'video', '$base.mp4', text: d.desc),
+            : () =>
+                _saveOrShare(d.videoUrl, 'video', '$base.mp4', text: d.desc),
         icon: busy == 'video'
             ? const _MiniSpinner()
             : const Icon(Icons.download_rounded),
@@ -443,7 +504,7 @@ class _HomePageState extends State<HomePage> {
         children: [
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: busy != null
+              onPressed: busy != null || d.cover == null
                   ? null
                   : () => _saveOrShare(d.cover, 'cover', '$base.jpg'),
               icon: const Icon(Icons.image, size: 18),
@@ -475,12 +536,25 @@ class _HomePageState extends State<HomePage> {
 
   List<Widget> _imageActions(Aweme d, String base) {
     return [
-      OutlinedButton.icon(
-        onPressed: _busyLabel != null
-            ? null
-            : () => _saveOrShare(d.cover, 'cover', '$base.jpg'),
-        icon: const Icon(Icons.image, size: 18),
-        label: const Text('保存封面'),
+      Wrap(
+        spacing: 10,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _busyLabel != null || d.cover == null
+                ? null
+                : () => _saveOrShare(d.cover, 'cover', '$base.jpg'),
+            icon: const Icon(Icons.image, size: 18),
+            label: const Text('保存封面'),
+          ),
+          if (d.musicUrl != null)
+            OutlinedButton.icon(
+              onPressed: _busyLabel != null
+                  ? null
+                  : () => _saveOrShare(d.musicUrl, 'audio', '$base.mp3'),
+              icon: const Icon(Icons.music_note, size: 18),
+              label: const Text('保存音频'),
+            ),
+        ],
       ),
       const SizedBox(height: 12),
       GridView.builder(
@@ -502,19 +576,24 @@ class _HomePageState extends State<HomePage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(d.images[i],
-                      fit: BoxFit.cover,
-                      headers: const {'User-Agent': mobileUA},
-                      errorBuilder: (_, __, ___) =>
-                          const ColoredBox(color: Colors.black12)),
+                  Image.network(
+                    d.images[i],
+                    fit: BoxFit.cover,
+                    headers: const {'User-Agent': appUserAgent},
+                    errorBuilder: (_, __, ___) =>
+                        const ColoredBox(color: Colors.black12),
+                  ),
                   const Positioned(
                     right: 6,
                     bottom: 6,
                     child: CircleAvatar(
                       radius: 12,
                       backgroundColor: Colors.black54,
-                      child:
-                          Icon(Icons.download, size: 14, color: Colors.white),
+                      child: Icon(
+                        Icons.download,
+                        size: 14,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -531,16 +610,17 @@ class _HomePageState extends State<HomePage> {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
-          title: const Text('这些"去水印"工具的原理是什么？',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          title: const Text(
+            '如何提取视频、图集和音频？',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          ),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: [
             Text(
-              '1. 抖音存的原片本来就没有水印，水印是点官方"下载"时才现加的。\n'
-              '2. 分享短链接跳转后能拿到视频的真实 ID。\n'
-              '3. 用这个 ID 请求抖音接口，返回的 JSON 里就有播放地址、封面、文案、音乐。\n'
-              '4. 取其中的「播放地址」（而非下载地址）就是无水印原片；文案就是 desc 字段。\n'
-              '5. 那些小程序技术上和这一样，广告纯粹是它们的盈利手段。',
+              '粘贴分享链接后点「解析」。也可以粘贴作品 JSON，在本机提取播放地址和文案。\n\n'
+              '分享页受限时，点「内置网页提取」打开抖音网页。请自行完成页面要求的登录或验证。'
+              '网页正常显示作品后，助手会读取已加载的作品信息。\n\n'
+              '右上角的设置可连接自建后端、TikHub 或 Hybrid API。仅配置你信任的服务。',
               style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
             ),
           ],
